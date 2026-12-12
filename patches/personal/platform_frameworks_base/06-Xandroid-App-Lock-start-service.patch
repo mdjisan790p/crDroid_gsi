@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Xandroid <xandroid@local>
+Date: Sat, 12 Dec 2026 12:46:00 +0600
+Subject: [PATCH] Xandroid: start App Lock service in SystemServer
+
+---
+diff --git a/services/java/com/android/server/SystemServer.java b/services/java/com/android/server/SystemServer.java
+--- a/services/java/com/android/server/SystemServer.java
++++ b/services/java/com/android/server/SystemServer.java
+@@ -102,6 +102,7 @@
+ import com.android.internal.util.FrameworkStatsLog;
+ import com.android.internal.widget.ILockSettings;
+ import com.android.server.am.ActivityManagerService;
++import com.android.server.app.XandroidAppLockService;
+ import com.android.server.appbinding.AppBindingService;
+ import com.android.server.attention.AttentionManagerService;
+ import com.android.server.audio.AudioService;
+@@ -1443,6 +1444,13 @@
+             SQLiteCompatibilityWalFlags.reset();
+             t.traceEnd();
+ 
++            // Xandroid App Lock reads its configuration from Settings.Secure,
++            // so start it after SettingsProvider is installed. It registers
++            // the activity-start interceptor before third-party apps start.
++            t.traceBegin("StartXandroidAppLockService");
++            mSystemServiceManager.startService(XandroidAppLockService.class);
++            t.traceEnd();
++
+             // Records errors and logs, for example wtf()
+             // Currently this service indirectly depends on SettingsProvider so do this after
+             // InstallSystemProviders.
