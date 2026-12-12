@@ -1,0 +1,105 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Xandroid <xandroid@local>
+Date: Sat, 12 Dec 2026 22:02:00 +0600
+Subject: [PATCH] Xandroid: torch on screen-off power long-press (Extra features)
+
+Wire Settings.Secure xandroid_torch_power_longpress/seconds into
+crDroid torch long-press machinery.
+
+---
+diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+--- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
++++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+@@ -738,6 +738,11 @@
+     private CameraManager mCameraManager;
+     private String mRearFlashCameraId;
+     private boolean mTorchLongPressPowerEnabled;
++    // Xandroid extra features: Settings.Secure
++    // xandroid_torch_power_longpress (0=None/off, 1=Torch) and
++    // xandroid_torch_power_seconds (hold time, 1-5s, default 2).
++    private boolean mXandroidTorchPowerLongPress;
++    private int mXandroidTorchPowerSeconds = 2;
+     private boolean mTorchEnabled;
+     private int mTorchTimeout;
+     private PendingIntent mTorchOffPendingIntent;
+@@ -898,6 +903,12 @@
+             resolver.registerContentObserver(LineageSettings.System.getUriFor(
+                     LineageSettings.System.TORCH_LONG_PRESS_POWER_TIMEOUT), false, this,
+                     UserHandle.USER_ALL);
++            resolver.registerContentObserver(Settings.Secure.getUriFor(
++                    "xandroid_torch_power_longpress"), false, this,
++                    UserHandle.USER_ALL);
++            resolver.registerContentObserver(Settings.Secure.getUriFor(
++                    "xandroid_torch_power_seconds"), false, this,
++                    UserHandle.USER_ALL);
+             resolver.registerContentObserver(LineageSettings.System.getUriFor(
+                     LineageSettings.System.KEY_BACK_LONG_PRESS_ACTION), false, this,
+                     UserHandle.USER_ALL);
+@@ -1476,7 +1487,8 @@
+         if (FactoryTest.isLongPressOnPowerOffEnabled()) {
+             return LONG_PRESS_POWER_SHUT_OFF_NO_CONFIRM;
+         }
+-        if (mTorchLongPressPowerEnabled && (!isScreenOn() || isDozeMode() || mTorchEnabled)) {
++        if ((mTorchLongPressPowerEnabled || mXandroidTorchPowerLongPress)
++                && (!isScreenOn() || isDozeMode() || mTorchEnabled)) {
+             return LONG_PRESS_POWER_TORCH;
+         }
+ 
+@@ -2419,7 +2431,13 @@
+ 
+         @Override
+         long getLongPressTimeoutMs() {
+-            if (getResolvedLongPressOnPowerBehavior() == LONG_PRESS_POWER_ASSISTANT) {
++            if (mXandroidTorchPowerLongPress
++                    && getResolvedLongPressOnPowerBehavior() == LONG_PRESS_POWER_TORCH) {
++                // Xandroid hold time (1-5s). Only the torch long-press
++                // is delayed; every other behaviour keeps its timeout.
++                return mXandroidTorchPowerSeconds * 1000L;
++            } else if (getResolvedLongPressOnPowerBehavior()
++                    == LONG_PRESS_POWER_ASSISTANT) {
+                 return mLongPressOnPowerAssistantTimeoutMs;
+             } else {
+                 return super.getLongPressTimeoutMs();
+@@ -2427,9 +2445,26 @@
+         }
+ 
+         @Override
++        long getVeryLongPressTimeoutMs() {
++            if (mXandroidTorchPowerLongPress
++                    && getResolvedLongPressOnPowerBehavior() == LONG_PRESS_POWER_TORCH) {
++                // A 3-5s torch hold must fire before the very-long-press
++                // (global actions) timeout.
++                return Math.max(super.getVeryLongPressTimeoutMs(),
++                        mXandroidTorchPowerSeconds * 1000L + 1000L);
++            }
++            return super.getVeryLongPressTimeoutMs();
++        }
++
++        @Override
+         void onLongPress(long eventTime) {
+             if (mSingleKeyGestureDetector.beganFromNonInteractive()
+-                    && !mSupportLongPressPowerWhenNonInteractive) {
++                    && !mSupportLongPressPowerWhenNonInteractive
++                    // Xandroid/Lineage torch must work screen-off even
++                    // when the overlay leaves
++                    // config_supportLongPressPowerWhenNonInteractive
++                    // false (the framework default).
++                    && mResolvedLongPressOnPowerBehavior != LONG_PRESS_POWER_TORCH) {
+                 Slog.v(TAG, "Not support long press power when device is not interactive.");
+                 return;
+             }
+@@ -2603,6 +2638,14 @@
+             mTorchTimeout = LineageSettings.System.getIntForUser(
+                     resolver, LineageSettings.System.TORCH_LONG_PRESS_POWER_TIMEOUT, 0,
+                     UserHandle.USER_CURRENT);
++            // Xandroid: 0=None (feature off, stock long-press), 1=Torch.
++            mXandroidTorchPowerLongPress = Settings.Secure.getIntForUser(
++                    resolver, "xandroid_torch_power_longpress", 0,
++                    UserHandle.USER_CURRENT) == 1;
++            mXandroidTorchPowerSeconds = Math.max(1, Math.min(5,
++                    Settings.Secure.getIntForUser(
++                            resolver, "xandroid_torch_power_seconds", 2,
++                            UserHandle.USER_CURRENT)));
+             mWakeOnHomeKeyPress = (LineageSettings.System.getIntForUser(resolver,
+                     LineageSettings.System.HOME_WAKE_SCREEN, 1, UserHandle.USER_CURRENT) == 1)
+                     && ((mDeviceHardwareWakeKeys & KEY_MASK_HOME) != 0);
