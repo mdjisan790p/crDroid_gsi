@@ -1,0 +1,27 @@
+From: Xandroid <xandroid@local>
+Subject: [PATCH] sepolicy: xandroid mode property for Settings
+
+Allow system_app (Settings) to set persist.sys.xandroid.mode;
+init.xandroid-mode.rc triggers on it and writes cpufreq sysfs.
+
+---
+ public/property.te        | 1 +
+ private/property_contexts | 1 +
+ private/system_app.te     | 1 +
+ 3 files changed, 3 insertions(+)
+
+--- a/public/property.te
++++ b/public/property.te
+@@
+ type wifi_prop, property_type;
++type xandroid_mode_prop, property_type;
+--- a/private/property_contexts
++++ b/private/property_contexts
+@@
+ wifi.                           u:object_r:wifi_prop:s0
++persist.sys.xandroid.mode       u:object_r:xandroid_mode_prop:s0
+--- a/private/system_app.te
++++ b/private/system_app.te
+@@
+ allow system_app system_prop:property_service set;
++set_prop(system_app, xandroid_mode_prop)
